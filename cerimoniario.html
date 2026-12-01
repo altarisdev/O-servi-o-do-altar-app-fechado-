@@ -1095,66 +1095,93 @@
     }
 
     function ouvirEnqueteDisponibilidade() {
-        onSnapshot(doc(db, "enquetes", "disponibilidade_atual"), (snap) => {
-            if(snap.exists() && snap.data().ativa === true) {
-                const dados = snap.data(); 
-                if (listaCelebracoesCheckboxes) listaCelebracoesCheckboxes.innerHTML = "";
-                
-                const minhasEscolhasSalvas = dados.respostas?.[usuarioLogadoDados?.nome]?.escolhas || [];
-                let opcoesVisiveisCount = 0;
+    onSnapshot(doc(db, "enquetes", "disponibilidade_atual"), (snap) => {
+        if(snap.exists() && snap.data().ativa === true) {
+            const dados = snap.data(); 
+            if (listaCelebracoesCheckboxes) listaCelebracoesCheckboxes.innerHTML = "";
+            
+            const mesAtualEnquete = dados.mesReferencia || "";
+            const respostaUsuario = dados.respostas?.[usuarioLogadoDados?.nome];
+            const minhasEscolhasSalvas = (respostaUsuario && (!respostaUsuario.mesReferencia || respostaUsuario.mesReferencia === mesAtualEnquete))
+                ? (respostaUsuario.escolhas || [])
+                : [];
+            let opcoesVisiveisCount = 0;
 
-                (dados.celebracoes || []).forEach(cel => {
-                    if(minhasEscolhasSalvas.includes(cel.idChave)) return;
+            (dados.celebracoes || []).forEach(cel => {
+                if(minhasEscolhasSalvas.includes(cel.idChave)) return;
 
-                    opcoesVisiveisCount++;
-                    const formatData = cel.data.split('-').reverse().join('/');
-                    if (listaCelebracoesCheckboxes) {
-                        listaCelebracoesCheckboxes.innerHTML += `
-                            <label class="flex items-center gap-3 bg-slate-50/50 dark:bg-zinc-800/30 p-2.5 rounded-xl border border-slate-100 dark:border-zinc-800/60 cursor-pointer text-[11px] font-medium text-slate-700 dark:text-zinc-300 hover:bg-amber-50/50 dark:hover:bg-amber-950/20 transition-all">
-                                <input type="checkbox" name="celebracao_resp" value="${cel.idChave}" class="w-4 h-4 accent-amber-700 rounded focus:ring-amber-500">
-                                <div><span class="font-bold text-amber-900 dark:text-amber-500 block">${formatData} - ${cel.horario}</span>${cel.rotulo}</div>
-                            </label>`;
-                    }
-                });
+                opcoesVisiveisCount++;
+                const cabecalhoOpcao = cel.data
+                    ? `${cel.data.split('-').reverse().join('/')} - ${cel.horario || ""}`
+                    : `${cel.horario || ""}h`;
 
-                if(opcoesVisiveisCount > 0 && cardEnqueteDisponibilidade) {
-                    cardEnqueteDisponibilidade.classList.remove('hidden');
-                } else if(cardEnqueteDisponibilidade) {
-                    cardEnqueteDisponibilidade.classList.add('hidden');
+                if (listaCelebracoesCheckboxes) {
+                    listaCelebracoesCheckboxes.innerHTML += `
+                        <label class="flex items-center gap-3 bg-slate-50/50 dark:bg-zinc-800/30 p-2.5 rounded-xl border border-slate-100 dark:border-zinc-800/60 cursor-pointer text-[11px] font-medium text-slate-700 dark:text-zinc-300 hover:bg-amber-50/50 dark:hover:bg-amber-950/20 transition-all">
+                            <input type="checkbox" name="celebracao_resp" value="${cel.idChave}" class="w-4 h-4 accent-amber-700 rounded focus:ring-amber-500">
+                            <div><span class="font-bold text-amber-900 dark:text-amber-500 block">${cabecalhoOpcao}</span>${cel.rotulo || "Celebração"}</div>
+                        </label>`;
                 }
-            } else if(cardEnqueteDisponibilidade) { 
-                cardEnqueteDisponibilidade.classList.add('hidden'); 
+            });
+
+            if(opcoesVisiveisCount > 0 && cardEnqueteDisponibilidade) {
+                cardEnqueteDisponibilidade.classList.remove('hidden');
+            } else if(cardEnqueteDisponibilidade) {
+                cardEnqueteDisponibilidade.classList.add('hidden');
             }
-        });
-    }
-
-    formResponderEnquete?.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const boxes = document.querySelectorAll('input[name="celebracao_resp"]:checked');
-        if(boxes.length === 0) { alert("Selecione ao menos uma opção antes de salvar!"); return; }
-        
-        const listIds = []; boxes.forEach(b => listIds.push(b.value));
-        const refDoc = doc(db, "enquetes", "disponibilidade_atual");
-        
-        try {
-            const docSnap = await getDoc(refDoc);
-            let escolhasExistentes = docSnap.exists() ? (docSnap.data().respostas?.[usuarioLogadoDados.nome]?.escolhas || []) : [];
-            const novasEscolhasUnificadas = [...new Set([...escolhasExistentes, ...listIds])];
-
-            const atualizacaoEstruturada = {};
-            atualizacaoEstruturada[`respostas.${usuarioLogadoDados.nome}`] = {
-                escolhas: novasEscolhasUnificadas,
-                respondidoEm: Date.now()
-            };
-            await updateDoc(refDoc, atualizacaoEstruturada);
-            if (cardEnqueteDisponibilidade) cardEnqueteDisponibilidade.classList.add('hidden'); 
-            alert("Sua disponibilidade foi registrada! As opções marcadas saíram da sua lista.");
-        } catch (error) {
-            await setDoc(refDoc, { respostas: { [usuarioLogadoDados.nome]: { escolhas: listIds, respondidoEm: Date.now() } } }, { merge: true });
-            if (cardEnqueteDisponibilidade) cardEnqueteDisponibilidade.classList.add('hidden'); 
-            alert("Sua disponibilidade foi registrada! As opções marcadas saíram da sua lista.");
+        } else if(cardEnqueteDisponibilidade) { 
+            cardEnqueteDisponibilidade.classList.add('hidden'); 
         }
     });
+}
+
+formResponderEnquete?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!usuarioLogadoDados?.nome) return;
+
+    const boxes = document.querySelectorAll('input[name="celebracao_resp"]:checked');
+    if(boxes.length === 0) { alert("Selecione ao menos uma opção antes de salvar!"); return; }
+    
+    const listIds = [];
+    boxes.forEach(b => listIds.push(b.value));
+    const refDoc = doc(db, "enquetes", "disponibilidade_atual");
+    
+    try {
+        const docSnap = await getDoc(refDoc);
+        const dadosEnquete = docSnap.exists() ? docSnap.data() : {};
+        const mesAtualEnquete = dadosEnquete.mesReferencia || "";
+        const respAnterior = dadosEnquete.respostas?.[usuarioLogadoDados.nome];
+
+        const escolhasExistentes = (respAnterior && (!respAnterior.mesReferencia || respAnterior.mesReferencia === mesAtualEnquete))
+            ? (respAnterior.escolhas || [])
+            : [];
+        const novasEscolhasUnificadas = [...new Set([...escolhasExistentes, ...listIds])];
+
+        const atualizacaoEstruturada = {};
+        atualizacaoEstruturada[`respostas.${usuarioLogadoDados.nome}`] = {
+            escolhas: novasEscolhasUnificadas,
+            mesReferencia: mesAtualEnquete,
+            respondidoEm: Date.now()
+        };
+        await updateDoc(refDoc, atualizacaoEstruturada);
+        if (cardEnqueteDisponibilidade) cardEnqueteDisponibilidade.classList.add('hidden'); 
+        alert("Sua disponibilidade foi registrada! As opções marcadas saíram da sua lista.");
+    } catch (error) {
+        const docSnap = await getDoc(refDoc);
+        const mesAtualEnquete = docSnap.exists() ? (docSnap.data().mesReferencia || "") : "";
+        await setDoc(refDoc, {
+            respostas: {
+                [usuarioLogadoDados.nome]: {
+                    escolhas: listIds,
+                    mesReferencia: mesAtualEnquete,
+                    respondidoEm: Date.now()
+                }
+            }
+        }, { merge: true });
+        if (cardEnqueteDisponibilidade) cardEnqueteDisponibilidade.classList.add('hidden'); 
+        alert("Sua disponibilidade foi registrada! As opções marcadas saíram da sua lista.");
+    }
+});
 
     function ouvirTodasAsEscalas() {
         onSnapshot(collection(db, "escalas"), (snap) => {
